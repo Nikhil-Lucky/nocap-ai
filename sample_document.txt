@@ -1,1 +1,29 @@
-NoCap AI is a trusted document assistant that helps users ask questions from uploaded files. It uses a retrieval augmented generation workflow. First, the document is split into searchable chunks. Next, the app retrieves the most relevant chunks for the user's question. Finally, Gemini generates an answer using only the retrieved context. This design reduces hallucinations because the answer is grounded in the uploaded document. The system is useful for students, professionals, and teams who need quick answers from PDFs, notes, reports, policies, and FAQs.
+Student Services Weekly Report
+
+This report summarizes student support issues collected during the last week.
+
+A total of 126 student queries were received. The most common issue was scholarship application confusion, reported by 41 students. Many students were unsure about required documents, eligibility rules, and final submission dates.
+
+The second major issue was exam preparation stress, reported by 32 students. Students asked for revision plans, important topics, and better access to previous year question papers.
+
+Technical support issues were reported by 24 students. Most of these issues were related to login failures, slow portal access, and problems uploading documents.
+
+Hostel and transport concerns were reported by 18 students. Students mainly complained about delayed buses, unclear pickup timings, and maintenance requests.
+
+The remaining 11 queries were related to general academic guidance and internship opportunities.
+
+Recommended actions:
+1. Create a simple scholarship FAQ with eligibility, documents, and deadlines.
+2. Send an exam preparation checklist and important resource links.
+3. Escalate portal login and upload issues to the technical team.
+4. Share updated bus timing information with students.
+5. Create a weekly support summary for college administrators.
+
+Decision priority:
+The scholarship confusion should be solved first because it affects the highest number of students and has a deadline risk. The second priority should be exam preparation support because exams are time-sensitive. Technical issues should also be handled quickly because they block students from completing important tasks.
+
+Risks:
+If scholarship guidance is delayed, students may miss deadlines. If portal problems continue, students may fail to submit documents on time. If exam preparation support is weak, students may feel stressed and underprepared.
+
+Impact:
+A data intelligence assistant can help administrators quickly identify top issues, summarize risks, and decide what action should be taken first.

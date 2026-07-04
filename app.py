@@ -17,10 +17,11 @@ from rag_engine import (
 APP_NAME = "NoCap AI"
 APP_TAGLINE = "Trusted Document Assistant"
 DEFAULT_MODEL = "gemini-2.5-flash"
-DEFAULT_TOP_K = 4
+DEFAULT_TOP_K = 5
 
 
 def get_api_key() -> str:
+    """Read Gemini API key from Streamlit secrets or environment variable."""
     secret_key = ""
     try:
         secret_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -31,6 +32,7 @@ def get_api_key() -> str:
 
 
 def read_attached_files(files) -> tuple[str, list[str]]:
+    """Read attached files and combine them into one trusted source."""
     combined_parts = []
     file_names = []
 
@@ -47,6 +49,7 @@ def read_attached_files(files) -> tuple[str, list[str]]:
 
 
 def answer_question(question: str):
+    """Retrieve relevant chunks and generate a grounded answer."""
     chunks = st.session_state.get("chunks", [])
     selected_chunks = retrieve_chunks(chunks, question, top_k=DEFAULT_TOP_K)
     context = build_context(selected_chunks)
@@ -319,7 +322,7 @@ st.markdown(
             <div class="logo">🧠</div>
             <div>
                 <div class="brand-title">NoCap AI</div>
-                <div class="brand-subtitle">Attach documents. Ask questions. Get grounded answers.</div>
+                <div class="brand-subtitle">Turn trusted documents into faster, better decisions.</div>
             </div>
         </div>
         <div class="status-pill">{status_text}</div>
@@ -343,7 +346,7 @@ else:
     st.markdown(
         """
         <div class="info-strip">
-            Attach a PDF/TXT/MD/CSV in the chat bar, or paste content with your question.
+            Attach a PDF/TXT/MD/CSV and ask for insights, risks, action items, or decisions.
         </div>
         """,
         unsafe_allow_html=True,
@@ -353,10 +356,10 @@ if not st.session_state.messages:
     st.markdown(
         """
         <div class="hero">
-            <h1>Ask your documents anything</h1>
+            <h1>Ask your data anything</h1>
             <p>
-                Attach a trusted document in the message bar and ask a question.
-                NoCap AI retrieves relevant context first, then generates a grounded answer.
+                Attach reports, notes, policies, or FAQs. NoCap AI retrieves the right context
+                and generates grounded answers so users can make faster, better decisions.
             </p>
         </div>
         """,
@@ -367,34 +370,34 @@ if not st.session_state.messages:
 
     with q1:
         if st.button(
-            "How does NoCap AI help users get reliable answers?",
+            "What decision can I make from this document?",
             use_container_width=True,
             disabled=not bool(st.session_state.chunks),
         ):
             st.session_state.pending_question = (
-                "How does NoCap AI help users get reliable answers from documents?"
+                "What decision can I make from this document?"
             )
             st.rerun()
 
     with q2:
         if st.button(
-            "How does NoCap AI reduce hallucinations?",
+            "What are the key risks and action items?",
             use_container_width=True,
             disabled=not bool(st.session_state.chunks),
         ):
             st.session_state.pending_question = (
-                "How does NoCap AI reduce hallucinations?"
+                "What are the key risks and action items?"
             )
             st.rerun()
 
     with q3:
         if st.button(
-            "What are the main features of NoCap AI?",
+            "Summarize the most important insights.",
             use_container_width=True,
             disabled=not bool(st.session_state.chunks),
         ):
             st.session_state.pending_question = (
-                "What are the main features of NoCap AI?"
+                "Summarize the most important insights with source context."
             )
             st.rerun()
 
@@ -428,7 +431,7 @@ for message in st.session_state.messages:
 
 
 chat_submission = st.chat_input(
-    "Attach files and ask from your trusted document...",
+    "Attach data or ask for insights, risks, actions, or decisions...",
     accept_file="multiple",
     file_type=["pdf", "txt", "md", "csv"],
     max_upload_size=20,
