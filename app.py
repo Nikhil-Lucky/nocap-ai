@@ -17,10 +17,10 @@ from rag_engine import (
 APP_NAME = "NoCap AI"
 APP_TAGLINE = "Trusted Document Assistant"
 DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_TOP_K = 4
 
 
 def get_api_key() -> str:
-    """Read API key from Streamlit secrets or environment."""
     secret_key = ""
     try:
         secret_key = st.secrets.get("GEMINI_API_KEY", "")
@@ -30,187 +30,492 @@ def get_api_key() -> str:
     return secret_key or os.getenv("GEMINI_API_KEY", "")
 
 
+def read_attached_files(files) -> tuple[str, list[str]]:
+    combined_parts = []
+    file_names = []
+
+    for file in files:
+        try:
+            text = read_uploaded_document(file)
+            if text.strip():
+                combined_parts.append(f"\n\n--- Source: {file.name} ---\n{text}")
+                file_names.append(file.name)
+        except Exception as exc:
+            combined_parts.append(f"\n\n--- Failed to read {file.name}: {exc} ---")
+
+    return "\n".join(combined_parts).strip(), file_names
+
+
+def answer_question(question: str):
+    chunks = st.session_state.get("chunks", [])
+    selected_chunks = retrieve_chunks(chunks, question, top_k=DEFAULT_TOP_K)
+    context = build_context(selected_chunks)
+    api_key = get_api_key()
+
+    if api_key:
+        try:
+            answer = generate_grounded_answer(
+                api_key=api_key,
+                question=question,
+                context=context,
+                model_name=DEFAULT_MODEL,
+            )
+            mode = "Gemini grounded answer"
+        except Exception:
+            answer = extractive_answer(question, selected_chunks)
+            mode = "Offline fallback answer"
+    else:
+        answer = extractive_answer(question, selected_chunks)
+        mode = "Offline extractive answer"
+
+    return answer, mode, selected_chunks
+
+
 st.set_page_config(
     page_title=f"{APP_NAME} | {APP_TAGLINE}",
     page_icon="🧠",
     layout="wide",
+    initial_sidebar_state="collapsed",
 )
 
 st.markdown(
     """
     <style>
-    .hero {
-        padding: 1.2rem 1.4rem;
-        border-radius: 18px;
-        background: linear-gradient(135deg, rgba(139, 92, 246, 0.22), rgba(56, 189, 248, 0.10));
-        border: 1px solid rgba(139, 92, 246, 0.35);
-        margin-bottom: 1rem;
-    }
-    .hero h1 {
-        margin-bottom: 0.2rem;
-        font-size: 2.6rem;
-    }
-    .hero p {
-        color: #b9c2d0;
-        font-size: 1.05rem;
-        margin: 0;
-    }
-    .small-note {
-        color: #8b94a7;
-        font-size: 0.88rem;
-    }
+        .stApp {
+            background:
+                radial-gradient(circle at 18% 0%, rgba(99, 102, 241, 0.16), transparent 30%),
+                radial-gradient(circle at 82% 0%, rgba(14, 165, 233, 0.10), transparent 28%),
+                #0b0f19;
+            color: #f8fafc;
+        }
+
+        #MainMenu, footer, header {
+            visibility: hidden;
+        }
+
+        [data-testid="stSidebar"] {
+            display: none;
+        }
+
+        .block-container {
+            max-width: 920px;
+            padding-top: 1.1rem;
+            padding-bottom: 6rem;
+        }
+
+        .top-nav {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 18px;
+        }
+
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .logo {
+            width: 40px;
+            height: 40px;
+            border-radius: 14px;
+            background: linear-gradient(135deg, #6366f1, #06b6d4);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            box-shadow: 0 12px 34px rgba(99, 102, 241, 0.25);
+        }
+
+        .brand-title {
+            font-size: 22px;
+            font-weight: 850;
+            letter-spacing: -0.04em;
+            color: #ffffff;
+        }
+
+        .brand-subtitle {
+            font-size: 13px;
+            color: #94a3b8;
+            margin-top: 1px;
+        }
+
+        .status-pill {
+            padding: 8px 13px;
+            border-radius: 999px;
+            font-size: 13px;
+            font-weight: 750;
+            color: #86efac;
+            background: rgba(34, 197, 94, 0.10);
+            border: 1px solid rgba(34, 197, 94, 0.28);
+        }
+
+        .hero {
+            text-align: center;
+            margin-top: 42px;
+            margin-bottom: 20px;
+        }
+
+        .hero h1 {
+            font-size: 44px;
+            line-height: 1.05;
+            font-weight: 900;
+            letter-spacing: -0.055em;
+            color: #ffffff;
+            margin-bottom: 10px;
+        }
+
+        .hero p {
+            color: #9ca3af;
+            font-size: 16px;
+            line-height: 1.55;
+            max-width: 680px;
+            margin: 0 auto;
+        }
+
+        .source-strip {
+            padding: 10px 14px;
+            border-radius: 15px;
+            background: rgba(34, 197, 94, 0.08);
+            border: 1px solid rgba(34, 197, 94, 0.20);
+            color: #bbf7d0;
+            font-size: 14px;
+            margin-bottom: 14px;
+        }
+
+        .info-strip {
+            padding: 10px 14px;
+            border-radius: 15px;
+            background: rgba(59, 130, 246, 0.08);
+            border: 1px solid rgba(96, 165, 250, 0.18);
+            color: #bfdbfe;
+            font-size: 14px;
+            margin-bottom: 14px;
+        }
+
+        .stButton > button {
+            border-radius: 16px;
+            min-height: 50px;
+            font-weight: 720;
+            border: 1px solid rgba(148, 163, 184, 0.16);
+            background: rgba(15, 23, 42, 0.75);
+            color: #e5e7eb;
+            transition: 0.18s ease;
+        }
+
+        .stButton > button:hover {
+            border-color: rgba(99, 102, 241, 0.55);
+            background: rgba(30, 41, 59, 0.95);
+            transform: translateY(-1px);
+        }
+
+        div[data-testid="stChatMessage"] {
+            background: transparent;
+            padding: 0.18rem 0;
+        }
+
+        div[data-testid="stChatMessageContent"] {
+            background: rgba(15, 23, 42, 0.88);
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-radius: 20px;
+            padding: 16px 18px;
+            box-shadow: 0 14px 38px rgba(2, 6, 23, 0.20);
+        }
+
+        div[data-testid="stChatInput"] {
+            background: rgba(11, 15, 25, 0.96);
+            border-top: 1px solid rgba(148, 163, 184, 0.10);
+            backdrop-filter: blur(18px);
+            padding: 12px 0 18px 0;
+        }
+
+        div[data-testid="stChatInput"] > div {
+            width: min(920px, calc(100vw - 48px)) !important;
+            max-width: 920px !important;
+            margin: 0 auto !important;
+            border-radius: 24px !important;
+            background: rgba(15, 23, 42, 0.96) !important;
+            border: 1px solid rgba(148, 163, 184, 0.18) !important;
+            box-shadow: 0 16px 45px rgba(2, 6, 23, 0.30) !important;
+            padding: 10px 12px !important;
+        }
+
+        div[data-testid="stChatInput"] textarea {
+            width: 100% !important;
+            min-height: 52px !important;
+            height: 52px !important;
+            max-height: 120px !important;
+            border-radius: 18px !important;
+            border: none !important;
+            background: #020617 !important;
+            color: #f8fafc !important;
+            padding: 14px 54px 12px 14px !important;
+            line-height: 1.35 !important;
+            box-shadow: none !important;
+            resize: none !important;
+        }
+
+        div[data-testid="stChatInput"] button {
+            border-radius: 14px !important;
+        }
+
+        [data-testid="stExpander"] {
+            border: 1px solid rgba(148, 163, 184, 0.14);
+            border-radius: 16px;
+            background: rgba(15, 23, 42, 0.60);
+        }
+
+        .file-note {
+            color: #64748b;
+            text-align: center;
+            font-size: 13px;
+            margin-top: 14px;
+        }
+
+        @media (max-width: 900px) {
+            .hero {
+                margin-top: 34px;
+            }
+
+            .hero h1 {
+                font-size: 34px;
+            }
+
+            .top-nav {
+                align-items: flex-start;
+                gap: 14px;
+                flex-direction: column;
+            }
+        }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+if "chunks" not in st.session_state:
+    st.session_state.chunks = []
+
+if "document_text" not in st.session_state:
+    st.session_state.document_text = ""
+
+if "source_names" not in st.session_state:
+    st.session_state.source_names = []
+
+if "pending_question" not in st.session_state:
+    st.session_state.pending_question = None
+
+
+api_key_available = bool(get_api_key())
+status_text = "Gemini secured" if api_key_available else "Offline mode"
+
 st.markdown(
     f"""
-    <div class="hero">
-        <h1>{APP_NAME}</h1>
-        <p>{APP_TAGLINE}: ask questions from trusted documents with grounded GenAI answers. No fake answers. No cap.</p>
+    <div class="top-nav">
+        <div class="brand">
+            <div class="logo">🧠</div>
+            <div>
+                <div class="brand-title">NoCap AI</div>
+                <div class="brand-subtitle">Attach documents. Ask questions. Get grounded answers.</div>
+            </div>
+        </div>
+        <div class="status-pill">{status_text}</div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
-with st.sidebar:
-    st.header("Configuration")
-
-    api_key_available = bool(get_api_key())
-
-    if api_key_available:
-        st.success("Gemini is configured securely.")
-    else:
-        st.warning("Gemini key not configured. Offline mode will be used.")
-
-    model_name = st.text_input("Gemini model", value=DEFAULT_MODEL)
-
-    top_k = st.slider(
-        "Retrieved context chunks",
-        min_value=2,
-        max_value=6,
-        value=4,
+if st.session_state.chunks:
+    stats = document_stats(st.session_state.document_text, st.session_state.chunks)
+    source_label = ", ".join(st.session_state.source_names) or "pasted text"
+    st.markdown(
+        f"""
+        <div class="source-strip">
+            Trusted source loaded: <b>{source_label}</b> · {stats["words"]} words · {stats["chunks"]} chunks
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+else:
+    st.markdown(
+        """
+        <div class="info-strip">
+            Attach a PDF/TXT/MD/CSV in the chat bar, or paste content with your question.
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    st.caption("API key is stored securely using app secrets, so users do not need to enter it.")
-
-left_col, right_col = st.columns([0.95, 1.05], gap="large")
-
-with left_col:
-    st.subheader("1. Add trusted source")
-
-    uploaded_file = st.file_uploader(
-        "Upload a document",
-        type=["pdf", "txt", "md", "csv"],
+if not st.session_state.messages:
+    st.markdown(
+        """
+        <div class="hero">
+            <h1>Ask your documents anything</h1>
+            <p>
+                Attach a trusted document in the message bar and ask a question.
+                NoCap AI retrieves relevant context first, then generates a grounded answer.
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    pasted_text = st.text_area(
-        "Or paste document text",
-        height=230,
-        placeholder="Paste notes, report content, FAQs, policy text, or article content here...",
+    q1, q2, q3 = st.columns(3, gap="medium")
+
+    with q1:
+        if st.button(
+            "How does NoCap AI help users get reliable answers?",
+            use_container_width=True,
+            disabled=not bool(st.session_state.chunks),
+        ):
+            st.session_state.pending_question = (
+                "How does NoCap AI help users get reliable answers from documents?"
+            )
+            st.rerun()
+
+    with q2:
+        if st.button(
+            "How does NoCap AI reduce hallucinations?",
+            use_container_width=True,
+            disabled=not bool(st.session_state.chunks),
+        ):
+            st.session_state.pending_question = (
+                "How does NoCap AI reduce hallucinations?"
+            )
+            st.rerun()
+
+    with q3:
+        if st.button(
+            "What are the main features of NoCap AI?",
+            use_container_width=True,
+            disabled=not bool(st.session_state.chunks),
+        ):
+            st.session_state.pending_question = (
+                "What are the main features of NoCap AI?"
+            )
+            st.rerun()
+
+    st.markdown(
+        """
+        <div class="file-note">
+            Tip: attach your document and type your question in the same message.
+        </div>
+        """,
+        unsafe_allow_html=True,
     )
 
-    document_text = ""
 
-    if uploaded_file is not None:
-        try:
-            document_text = read_uploaded_document(uploaded_file)
-        except Exception as exc:
-            st.error(f"Could not read this file: {exc}")
-    elif pasted_text.strip():
-        document_text = pasted_text
+for message in st.session_state.messages:
+    avatar = "🧑" if message["role"] == "user" else "🧠"
 
-    chunks = chunk_text(document_text) if document_text else []
+    with st.chat_message(message["role"], avatar=avatar):
+        st.markdown(message["content"])
 
-    if chunks:
-        stats = document_stats(document_text, chunks)
+        if message["role"] == "assistant" and message.get("mode"):
+            st.caption(message["mode"])
 
-        st.success("Document indexed successfully.")
-
-        c1, c2, c3 = st.columns(3)
-        c1.metric("Words", stats["words"])
-        c2.metric("Chunks", stats["chunks"])
-        c3.metric("Characters", stats["characters"])
-
-        with st.expander("Preview trusted source"):
-            preview = document_text[:3000]
-            st.write(preview + ("..." if len(document_text) > 3000 else ""))
-    else:
-        st.info("Upload a document or paste text to begin.")
-
-with right_col:
-    st.subheader("2. Ask NoCap AI")
-
-    question = st.text_input(
-        "Question",
-        placeholder="Example: What is the main problem discussed in this document?",
-    )
-
-    col_a, col_b = st.columns([1, 1])
-
-    ask_button = col_a.button(
-        "Ask from document",
-        type="primary",
-        use_container_width=True,
-    )
-
-    sample_button = col_b.button(
-        "Use sample question",
-        use_container_width=True,
-    )
-
-    if sample_button:
-        st.session_state["sample_question"] = "How does NoCap AI help users get reliable answers from documents?"
-        st.rerun()
-
-    if "sample_question" in st.session_state and not question:
-        question = st.session_state["sample_question"]
-
-    if ask_button:
-        if not chunks:
-            st.warning("Please add a trusted document first.")
-        elif not question.strip():
-            st.warning("Please enter a question.")
-        else:
-            selected_chunks = retrieve_chunks(chunks, question, top_k=top_k)
-            context = build_context(selected_chunks)
-            api_key = get_api_key()
-
-            with st.spinner("Retrieving trusted context and generating grounded answer..."):
-                if api_key:
-                    try:
-                        answer = generate_grounded_answer(
-                            api_key=api_key,
-                            question=question,
-                            context=context,
-                            model_name=model_name.strip() or DEFAULT_MODEL,
-                        )
-                        mode = "Gemini grounded answer"
-                    except Exception:
-                        answer = extractive_answer(question, selected_chunks)
-                        mode = "Offline fallback used because Gemini is unavailable."
-                else:
-                    answer = extractive_answer(question, selected_chunks)
-                    mode = "Offline extractive answer"
-
-            st.markdown("### Answer")
-            st.write(answer)
-            st.caption(mode)
-
-            with st.expander("Retrieved trusted context"):
-                for chunk in selected_chunks:
+        if message["role"] == "assistant" and message.get("sources"):
+            with st.expander("Source context"):
+                for chunk in message["sources"]:
                     matched_terms = ", ".join(chunk.matched_terms) or "none"
-
                     st.markdown(
                         f"**Chunk {chunk.index}** | Score: `{chunk.score}` | Matches: `{matched_terms}`"
                     )
-
                     st.write(chunk.text)
 
-st.divider()
 
-st.markdown(
-    "<p class='small-note'>Workflow: Upload trusted document → chunk text → retrieve relevant context → generate grounded answer with Gemini → show source chunks.</p>",
-    unsafe_allow_html=True,
+chat_submission = st.chat_input(
+    "Attach files and ask from your trusted document...",
+    accept_file="multiple",
+    file_type=["pdf", "txt", "md", "csv"],
+    max_upload_size=20,
 )
+
+user_text = ""
+attached_files = []
+
+if chat_submission:
+    user_text = chat_submission.text.strip()
+    attached_files = chat_submission.files
+
+if st.session_state.pending_question:
+    user_text = st.session_state.pending_question
+    attached_files = []
+    st.session_state.pending_question = None
+
+if chat_submission or user_text:
+    new_document_text = ""
+    file_names = []
+
+    if attached_files:
+        new_document_text, file_names = read_attached_files(attached_files)
+
+        if new_document_text:
+            st.session_state.document_text = new_document_text
+            st.session_state.chunks = chunk_text(new_document_text)
+            st.session_state.source_names = file_names
+
+            st.session_state.messages.append(
+                {
+                    "role": "assistant",
+                    "content": f"Loaded trusted source: **{', '.join(file_names)}**. You can now ask questions from it.",
+                    "mode": "Document indexed",
+                    "sources": [],
+                }
+            )
+
+    if user_text:
+        st.session_state.messages.append(
+            {
+                "role": "user",
+                "content": user_text,
+            }
+        )
+
+        with st.chat_message("user", avatar="🧑"):
+            st.markdown(user_text)
+
+        if not st.session_state.chunks:
+            assistant_text = "Please attach a trusted document first, then ask your question."
+
+            st.session_state.messages.append(
+                {
+                    "role": "assistant",
+                    "content": assistant_text,
+                    "mode": "No source available",
+                    "sources": [],
+                }
+            )
+
+            with st.chat_message("assistant", avatar="🧠"):
+                st.markdown(assistant_text)
+
+        else:
+            with st.chat_message("assistant", avatar="🧠"):
+                with st.spinner("Reading trusted source and generating answer..."):
+                    answer, mode, selected_chunks = answer_question(user_text)
+
+                st.markdown(answer)
+                st.caption(mode)
+
+                with st.expander("Source context"):
+                    for chunk in selected_chunks:
+                        matched_terms = ", ".join(chunk.matched_terms) or "none"
+                        st.markdown(
+                            f"**Chunk {chunk.index}** | Score: `{chunk.score}` | Matches: `{matched_terms}`"
+                        )
+                        st.write(chunk.text)
+
+            st.session_state.messages.append(
+                {
+                    "role": "assistant",
+                    "content": answer,
+                    "mode": mode,
+                    "sources": selected_chunks,
+                }
+            )
+
+    st.rerun()
